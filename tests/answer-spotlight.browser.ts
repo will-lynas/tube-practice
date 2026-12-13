@@ -13,8 +13,48 @@ const sevenSisters = '940GZZLUSVS', victoria = '940GZZLUVIC';
 const paddington = '940GZZLUPAC', edgwareRoad = '940GZZLUERB';
 const nineElms = '940GZZNEUGST', tottenhamHale = '940GZZLUTMH';
 const outline = (page: Page, marker: 'target' | 'guess') => page.locator(`[data-marker="${marker}"] .county-map__outline`);
-const reveal = (page: Page) => page.locator('.county-map__answer-label');
 const shade = (page: Page) => page.locator('.county-map__answer-shade');
+const captureDir = process.env.TUBE_SPOTLIGHT_CAPTURES;
+
+async function capture(page: Page, name: string) {
+  if (!captureDir) return;
+  await mkdir(captureDir, { recursive: true });
+  await page.screenshot({ path: join(captureDir, `${name}.png`) });
+}
+
+async function circularWindow(page: Page, grouped = false) {
+  assert.equal(await shade(page).count(), 1, 'Only one dimmer');
+  const paint = await shade(page).evaluate((node, grouped) => {
+    if (!(node instanceof SVGPathElement)) throw new Error('Expected the shade to be an SVG path');
+    const root = node.ownerSVGElement!;
+    const target = root.querySelector<SVGCircleElement>('circle[data-target]')!;
+    const keyline = root.querySelector<SVGPathElement>('[data-marker="target"] .county-map__keyline')!;
+    const contour = keyline.getBoundingClientRect();
+    const centre = grouped ? { x: contour.x + contour.width / 2, y: contour.y + contour.height / 2 }
+      : new DOMPoint(target.cx.baseVal.value, target.cy.baseVal.value).matrixTransform(target.getScreenCTM()!);
+    const matrix = node.getScreenCTM()!.inverse();
+    const box = root.getBoundingClientRect();
+    const paddedRadius = Math.hypot(contour.width / 2, contour.height / 2) + 6;
+    const min = grouped ? Math.max(44, paddedRadius - 2) : 44;
+    const max = grouped ? Math.max(56, paddedRadius + 5) : 56;
+    const shaded = ({ x, y }: f.Point) => node.isPointInFill(new DOMPoint(x, y).matrixTransform(matrix));
+    const inView = ({ x, y }: f.Point) => x > box.left && x < box.right && y > box.top && y < box.bottom;
+    const rays = Array.from({ length: 8 }, (_, i) => {
+      const angle = Math.PI * i / 4;
+      const at = (r: number) => ({ x: centre.x + r * Math.cos(angle), y: centre.y + r * Math.sin(angle) });
+      return { inside: at(min), outside: at(max) };
+    }).filter(({ inside, outside }) => inView(inside) && inView(outside));
+    const opacity = Number(getComputedStyle(node).fillOpacity);
+    const pointerEvents = getComputedStyle(node).pointerEvents;
+    return { centre: shaded({ x: centre.x + .5, y: centre.y + .5 }), rays: rays.map(({ inside, outside }) =>
+      [shaded(inside), shaded(outside)]), opacity, pointerEvents };
+  }, grouped);
+  assert.equal(paint.centre, false, 'The map should be undimmed at the answer');
+  assert.ok(paint.rays.length >= 2 && paint.rays.every(([inside, outside]) => !inside && outside),
+    `Expected a round ~50 CSS px opening, with shade beyond: ${JSON.stringify(paint)}`);
+  assert.ok(paint.opacity > .25 && paint.opacity < .65, 'The surroundings remain readable');
+  assert.equal(paint.pointerEvents, 'none');
+}
 
 function deck(mode: f.Mode, ...codes: string[]) {
   const card = createEmptyCard(new Date(f.today.instant));
@@ -24,49 +64,21 @@ function deck(mode: f.Mode, ...codes: string[]) {
 }
 
 async function neutral(page: Page) {
-  assert.equal(await reveal(page).count(), 0, 'No label before grading');
   assert.equal(await shade(page).count(), 0, 'No dimming before grading');
 }
 
-async function spotlight(page: Page, name: string) {
-  const label = reveal(page);
-  await f.visible(label, `Expected a map callout for ${name}`);
-  assert.equal(await label.textContent(), name);
-  assert.equal(await label.evaluate(node => getComputedStyle(node).pointerEvents), 'none');
-  const paint = await shade(page).evaluate(node => {
-    if (!(node instanceof SVGPathElement)) throw new Error('Expected the shade to be an SVG path');
-    const root = node.ownerSVGElement!;
-    const target = root.querySelector<SVGCircleElement>('circle[data-target]')!;
-    const centre = new DOMPoint(target.cx.baseVal.value, target.cy.baseVal.value).matrixTransform(target.getScreenCTM()!);
-    const matrix = node.getScreenCTM()!.inverse();
-    const box = root.getBoundingClientRect();
-    const shaded = (x: number, y: number) => node.isPointInFill(new DOMPoint(x, y).matrixTransform(matrix));
-    const aroundCentre = [-.5, .5].flatMap(dx => [-.5, .5].map(dy => shaded(centre.x + dx, centre.y + dy)));
-    return { centre: aroundCentre.some(Boolean), surround: shaded(box.left + 6, box.top + 6),
-      opacity: Number(getComputedStyle(node).fillOpacity) };
-  });
-  assert.equal(paint.centre, false, 'The map should be undimmed at the answer');
-  assert.equal(paint.surround, true, 'The shade should still cover the surrounding map');
-  assert.ok(paint.opacity > .25 && paint.opacity < .65, 'The surroundings remain readable');
-  const svg = (await f.svg(page).boundingBox())!, box = (await label.boundingBox())!;
-  const target = (await outline(page, 'target').boundingBox())!;
-  assert.ok(box.x + box.width + 3 <= target.x || target.x + target.width + 3 <= box.x ||
-    box.y + box.height + 3 <= target.y || target.y + target.height + 3 <= box.y,
-    `Callout touches the answer contour: ${JSON.stringify({ box, target })}`);
-  assert.ok(box.x >= svg.x && box.y >= svg.y && box.x + box.width <= svg.x + svg.width && box.y + box.height <= svg.y + svg.height,
-    'The compact callout must fit the map viewport');
+async function spotlight(page: Page, name: string, grouped = false) {
+  await f.noMapLabels(page, [name]);
+  await circularWindow(page, grouped);
 }
 
-async function withoutOverlap(page: Page) {
-  const [answer, wrong] = await Promise.all([reveal(page).boundingBox(), outline(page, 'guess').boundingBox()]);
-  assert.ok(answer && wrong);
-  assert.ok(answer.x + answer.width + 3 <= wrong.x || wrong.x + wrong.width + 3 <= answer.x ||
-    answer.y + answer.height + 3 <= wrong.y || wrong.y + wrong.height + 3 <= answer.y, 'The callout must not cover the wrong contour');
-  const [correctPaint, wrongPaint] = await Promise.all([
-    outline(page, 'target').evaluate(node => parseFloat(getComputedStyle(node).strokeWidth)),
-    outline(page, 'guess').evaluate(node => parseFloat(getComputedStyle(node).strokeWidth)),
-  ]);
-  assert.ok(correctPaint > wrongPaint, 'Correct has a stronger contour than incorrect');
+async function inFrame(page: Page) {
+  const box = (await f.svg(page).boundingBox())!;
+  for (const kind of ['target', 'guess'] as const) {
+    const mark = (await outline(page, kind).boundingBox())!;
+    assert.ok(mark && mark.x >= box.x && mark.y >= box.y && mark.x + mark.width <= box.x + box.width &&
+      mark.y + mark.height <= box.y + box.height, `The ${kind} contour should fit in the frame`);
+  }
 }
 
 async function pan(page: Page, dx: number, dy: number, from?: f.Point) {
@@ -107,6 +119,7 @@ test('Name it shows the spotlight on skip, not on the target prompt or after Nex
   await neutral(page);
   await f.button(page, 'Don’t know').tap();
   await f.feedback(page, 'Skipped', 'Seven Sisters');
+  await capture(page, 'schematic-phone');
   await spotlight(page, 'Seven Sisters');
   await f.next(page).tap();
   await f.recall(page);
@@ -122,18 +135,17 @@ test('Find it keeps selection neutral and anchors grouped feedback through zoom 
   await neutral(page);
   await f.confirm(page).click();
   await f.feedback(page, 'Not quite', 'Paddington');
-  await spotlight(page, 'Paddington');
-  await withoutOverlap(page);
+  await capture(page, 'schematic-desktop');
+  await spotlight(page, 'Paddington', true);
+  await inFrame(page);
   assert.equal(await outline(page, 'target').locator('xpath=../..').getAttribute('data-group'), '');
   await f.button(page, 'Zoom in').click();
-  await spotlight(page, 'Paddington');
-  const before = (await reveal(page).boundingBox())!;
+  await spotlight(page, 'Paddington', true);
   const prior = await f.projection(page, paddington);
-  await pan(page, 24, 19, { x: before.x + before.width / 2, y: before.y + before.height / 2 });
+  await pan(page, 24, 19, prior);
   const after = await f.projection(page, paddington);
-  assert.ok(Math.abs(after.x - prior.x - 24) < 1 && Math.abs(after.y - prior.y - 19) < 1, 'A drag starting on the callout still pans the map');
-  await spotlight(page, 'Paddington');
-  await withoutOverlap(page);
+  assert.ok(Math.abs(after.x - prior.x - 24) < 1 && Math.abs(after.y - prior.y - 19) < 1, 'A drag starting in the opening still pans the map');
+  await spotlight(page, 'Paddington', true);
   await f.next(page).click();
   await f.findPrompt(page, 'Victoria');
   await neutral(page);
@@ -170,13 +182,12 @@ test('resizing keeps a visible answer in frame without locking the pan controls'
   assert.ok(projected.y >= expanded.y + 12, 'Resize should keep the contour above the clipping line');
 
   await pan(page, 0, expanded.y - projected.y - 30);
-  assert.ok(!(await reveal(page).isVisible()), 'A deliberate offscreen pan is not overridden');
+  assert.ok((await f.projection(page, sevenSisters)).y < expanded.y - 20, 'A deliberate offscreen pan is not overridden');
   await f.button(page, 'Reset map view').click();
   await spotlight(page, 'Seven Sisters');
 });
 
 const localPdf = process.env.TUBE_SPOTLIGHT_PDF;
-const captureDir = process.env.TUBE_SPOTLIGHT_CAPTURES;
 const publisher = 'https://content.tfl.gov.uk/standard-tube-map.pdf';
 for (const scenario of [
   { file: 'seven-sisters-desktop', target: sevenSisters, name: 'Seven Sisters', guess: nineElms,
@@ -208,8 +219,8 @@ for (const scenario of [
     if ('recreate' in scenario) await f.confirm(page).click();
     else await f.confirm(page).tap();
     await f.feedback(page, 'Not quite', scenario.name);
-    await spotlight(page, scenario.name);
-    await withoutOverlap(page);
+    await spotlight(page, scenario.name, scenario.file === 'paddington-group');
+    await inFrame(page);
     if (scenario.file === 'seven-sisters-phone') {
       const clearOpening = await outline(page, 'target').evaluate(node => {
         if (!(node instanceof SVGPathElement)) throw new Error('Expected the target contour');
@@ -223,9 +234,6 @@ for (const scenario of [
       assert.ok(Math.abs((target.y - box.y) / box.height - .053) < .01, 'Correct answer stays near the top edge');
       assert.ok(Math.abs((wrong.y - box.y) / box.height - .946) < .01, 'Wrong answer stays near the bottom edge');
     }
-    if (captureDir) {
-      await mkdir(captureDir, { recursive: true });
-      await page.screenshot({ path: join(captureDir, `${scenario.file}.png`) });
-    }
+    await capture(page, scenario.file);
   });
 }

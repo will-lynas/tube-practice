@@ -306,10 +306,8 @@ test('zoomed DLR feedback fits both markers inside the letterboxed clip', async 
   await zoom.click();
   assert.ok((await readView(page)).scale > 2);
   await page.evaluate(() => window.tubeTest.mount({ lines: ['dlr'], view: window.tubeTest.readView(),
-    target: '940GZZDLGAL', guess: '940GZZLUBNK', reveal: 'Gallions Reach' }));
-  const label = page.locator('.county-map__answer-label');
-  await label.waitFor({ state: 'visible' });
-  assert.equal(await label.textContent(), 'Gallions Reach');
+    target: '940GZZDLGAL', guess: '940GZZLUBNK', graded: true }));
+  await page.locator('.county-map__answer-shade').waitFor({ state: 'visible' });
   assert.ok((await readView(page)).scale > 1, 'Feedback should still be zoomed');
 
   const { gutter, markers } = await map(page).evaluate(node => {
@@ -429,8 +427,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const style = getComputedStyle(path);
       const bounds = node.getBoundingClientRect();
       const canvas = getComputedStyle(document.querySelector('.county-map svg')!).backgroundColor;
-      const keyline = getComputedStyle(node.querySelector('.county-map__keyline')!).stroke;
-      return { stroke: style.stroke, keyline, path: path.getAttribute('d'), pointerEvents: style.pointerEvents,
+      return { stroke: style.stroke, path: path.getAttribute('d'), pointerEvents: style.pointerEvents,
         width: bounds.width, canvas, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     });
     const target = await paint('target');
@@ -438,7 +435,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     assert.equal(target.pointerEvents, 'none');
     assert.equal(target.canvas, colorScheme === 'light' ? 'rgb(247, 247, 244)' : 'rgb(25, 34, 30)');
     assert.equal(await page.locator('.county-map').evaluate(node => getComputedStyle(node).backgroundColor), target.canvas);
-    assert.equal(await page.locator('.county-map__answer').count(), 0, 'A prompt is not a graded result');
+    assert.ok(!await marker(page, 'target').locator('[data-glyph="check"]').isVisible(), 'A prompt is not a graded result');
+    assert.equal(await page.locator('.county-map__answer-shade').count(), 0);
     const contrast = (a: string, b: string) => {
       const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3).map(Number).map(value => value / 255)
         .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
@@ -459,13 +457,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Reset map view' }).tap();
     assert.equal((await readView(page)).scale, 1, 'Prompt framing must not fight a deliberate reset');
 
-    await page.evaluate(({ target }) => window.tubeTest.mount({ target, reveal: 'Correct station' }), pair);
+    await page.evaluate(({ target }) => window.tubeTest.mount({ target, graded: true, outcome: 'correct' }), pair);
     const correct = await paint('target');
     assert.notEqual(correct.stroke, target.stroke, 'A correct answer should look graded');
-    assert.equal(await page.locator('.county-map__answer-label').textContent(), 'Correct station');
-    assert.equal(await marker(page, 'target').locator('.county-map__icon').count(), 0, 'Keep the actual station symbol clear');
+    assert.ok(await marker(page, 'target').locator('[data-glyph="check"]').isVisible());
 
-    await page.evaluate(pair => window.tubeTest.mount({ ...pair, reveal: 'Correct station' }), pair);
+    await page.evaluate(pair => window.tubeTest.mount({ ...pair, graded: true, outcome: 'incorrect' }), pair);
     await page.waitForFunction(({ target, guess }) => {
       const locate = (code: string) => document.querySelector<SVGCircleElement>(`circle[data-code="${code}"]`)!;
       const at = (circle: SVGCircleElement) => new DOMPoint(circle.cx.baseVal.value, circle.cy.baseVal.value).matrixTransform(circle.getScreenCTM()!);
@@ -476,7 +473,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const wrong = await paint('guess');
     assert.equal(wrong.path, correct.path, 'Feedback uses the same rounded halo, not a square');
     assert.notEqual(wrong.stroke, correct.stroke);
-    assert.ok(contrast(wrong.stroke, wrong.keyline) >= 3);
+    assert.ok(contrast(wrong.stroke, wrong.canvas) >= 3);
     assert.ok(await marker(page, 'guess').locator('[data-glyph="cross"]').isVisible());
     assert.equal(wrong.pointerEvents, 'none');
     const svg = (await page.locator('.county-map svg').boundingBox())!;

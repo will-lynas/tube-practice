@@ -255,13 +255,12 @@ function showIdle(progress: Progress, focus: boolean, now: Date) {
 function showFeedback({ question, outcome, guess, view }: Feedback, focus: boolean) {
   const label = outcome === 'correct' ? 'Correct' : outcome === 'incorrect' ? 'Not quite' : 'Skipped';
   const next = button('Next', () => showNext(), 'answer-action');
-  const name = practiceName(question.county);
-  const tray = mapTray({ target: question.county.code, reveal: name, ...(guess ? { guess: guess.code } : {}), view });
+  const tray = mapTray({ target: question.county.code, graded: true, ...(guess ? { guess: guess.code } : {}), view });
   const panel = element('div', '', 'answer-panel');
   const heading = mount('feedback', '', renderStage(question), tray, panel);
   heading.classList.add('result');
   heading.dataset.outcome = outcome;
-  heading.append(element('span', `${label}:`, 'outcome'), ` ${name}`);
+  heading.append(element('span', `${label}:`, 'outcome'), ` ${practiceName(question.county)}`);
   if (guess) heading.append(' ', element('span', `You chose ${practiceName(guess)}.`, 'guess'));
   panel.append(heading, controls(next));
   next.setAttribute('aria-describedby', heading.id);

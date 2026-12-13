@@ -47,9 +47,9 @@ test('a station keeps its outline through preview, selection, recall and both re
   const selected = await read('selection');
   await page.evaluate(target => window.tubeTest.mount({ target }), central);
   const prompt = await read('target');
-  await page.evaluate(target => window.tubeTest.mount({ target, reveal: 'Correct station' }), central);
+  await page.evaluate(target => window.tubeTest.mount({ target, graded: true, outcome: 'correct' }), central);
   const correct = await read('target');
-  await page.evaluate(([target, guess]) => window.tubeTest.mount({ target, guess, reveal: 'Correct station' }), [linked, central]);
+  await page.evaluate(([target, guess]) => window.tubeTest.mount({ target, guess, graded: true, outcome: 'incorrect' }), [linked, central]);
   const wrong = await read('guess');
   assert.deepEqual(preview, prompt);
   assert.deepEqual(selected, prompt);
@@ -205,7 +205,7 @@ test('clips path paint to the paper and keeps feedback legible without repaintin
   assert.deepEqual(await pixels([[45, 130], [55, 130], [110, 150], [147, 155], [480, 300]]), [
     [25, 34, 30, 255], [168, 31, 104, 255], [24, 36, 111, 255], [168, 31, 104, 255], [255, 255, 255, 255],
   ]);
-  await page.evaluate(() => window.tubeTest.mount({ target: '940GZZLUOXC', guess: '940GZZLUNHG', reveal: 'Oxford Circus' }));
+  await page.evaluate(() => window.tubeTest.mount({ target: '940GZZLUOXC', guess: '940GZZLUNHG', graded: true }));
   await page.evaluate(() => window.tubeTest.readView());
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -218,8 +218,9 @@ test('clips path paint to the paper and keeps feedback legible without repaintin
     }));
     assert.equal(marks.length, 2);
     assert.ok(marks.every(mark => mark.contrast >= 4.5 && !mark.hasIcon), `White-paper contrast and clear centres in ${scheme}: ${JSON.stringify(marks)}`);
-    const [opening, mapContext] = await pixels([[110, 150], [260, 185]]);
+    const [opening, nearbyArtwork, mapContext] = await pixels([[110, 150], [120, 150], [260, 185]]);
     assert.deepEqual(opening, [24, 36, 111, 255], 'Feedback leaves the correct station artwork at its original brightness');
+    assert.deepEqual(nearbyArtwork, opening, 'The opening also leaves nearby artwork fully bright, beyond the station outline');
     assert.ok(mapContext.slice(0, 3).every(value => value > 100 && value < 170), 'Feedback dims, but does not hide, the surrounding paper');
   }
 });
@@ -243,7 +244,7 @@ test('phone feedback fits both complete groups rather than only their primary ma
   const page = await groups.open(t, { hasTouch: true, isMobile: true, viewport: { width: 320, height: 680 } });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 680 });
-    await page.evaluate(({ target, guess }) => window.tubeTest.mount({ target, guess, reveal: 'Correct station',
+    await page.evaluate(({ target, guess }) => window.tubeTest.mount({ target, guess, graded: true,
       view: { scale: 8, x: 335, y: 300 } }), { target, guess });
     await page.waitForFunction(() => {
       const { scale } = window.tubeTest.readView();
@@ -252,6 +253,14 @@ test('phone feedback fits both complete groups rather than only their primary ma
     assert.deepEqual(await clippedHighlights(page), [false, false], `Both painted contours fit at ${width}px`);
     await assertGroup(page, 'target', targetMarks, guessMarks);
     await assertGroup(page, 'guess', guessMarks, targetMarks);
+    const aperture = await paper(page).locator('.county-map__answer-shade').evaluate((node, anchors) => {
+      const shade = node as SVGPathElement;
+      const contour = shade.ownerSVGElement!.querySelector('[data-marker="target"] .county-map__keyline')!.getBoundingClientRect();
+      const matrix = shade.getScreenCTM()!.inverse().multiply(shade.ownerSVGElement!
+        .querySelector<SVGGElement>('.county-map__world')!.getScreenCTM()!);
+      return { width: contour.width, undimmed: anchors.every(([x, y]) => !shade.isPointInFill(new DOMPoint(x, y).matrixTransform(matrix))) };
+    }, targetMarks);
+    assert.ok(aperture.width > 100 && aperture.undimmed, 'A complete station group wider than 100 CSS px stays undimmed');
   }
 });
 

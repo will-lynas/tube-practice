@@ -2,7 +2,6 @@ import { ring, stationHalo } from './station-halo.ts';
 import { atlas } from './atlas.ts';
 import { trackWidth, viewBox as geographyBounds } from './geometry.ts';
 import { stationGroup, type Point } from './map-group.ts';
-import { answerSpotlight } from './answer-spotlight.ts';
 import { codesFor, lines as networkLines, tubeLines } from './network.ts';
 import { paddington, samePracticeAnswer as sameStation } from './practice.ts';
 import { personalMap } from './personal-map.ts';
@@ -19,7 +18,7 @@ export interface MapView {
 export interface MapOptions {
   target?: string;
   guess?: string;
-  reveal?: string; // Only set on graded feedback; Name it also uses target during recall.
+  graded?: boolean; // Name it also marks the target before grading.
   onPick?: (code: string) => void;
   onPreview?: () => void;
   view?: MapView;
@@ -191,16 +190,20 @@ function makeStation(shape: Atlas['shapes'][number], symbols: Atlas['symbols'], 
   return { group, circle, size };
 }
 
-function makeMarker(kind: MarkerKind, showIcon = false) {
+function makeMarker(kind: MarkerKind, showIcons = true) {
   const marker = svgElement('g', { 'data-marker': kind });
   const mark = svgElement('g', { class: 'county-map__mark' });
   mark.append(
     svgElement('path', { class: 'county-map__keyline' }),
     svgElement('path', { class: 'county-map__outline' }),
   );
-  if (showIcon) {
+  if (showIcons && (kind === 'target' || kind === 'guess')) {
     const icon = svgElement('g', { class: 'county-map__icon' });
-    icon.append(svgElement('path', { d: 'M -2.5 -2.5 L 2.5 2.5 M 2.5 -2.5 L -2.5 2.5', 'data-glyph': 'cross' }));
+    icon.append(
+      svgElement('path', kind === 'target'
+        ? { d: 'M -3 0.1 L -1 2.2 L 3.2 -2.2', 'data-glyph': 'check' }
+        : { d: 'M -2.5 -2.5 L 2.5 2.5 M 2.5 -2.5 L -2.5 2.5', 'data-glyph': 'cross' }),
+    );
     mark.append(icon);
   }
   marker.append(mark);
@@ -317,23 +320,17 @@ export function createMap(options: MapOptions) {
   const groupedFeedback = Boolean(target && groupFor(target.code) || guess && groupFor(guess.code));
   const targetClearance = target ? stationClearance(target, 0, personal
     ? personalAnchors.filter(anchor => anchor.code !== target.code) : shapes).nearest : Infinity;
-  function resultMarker(kind: 'guess' | 'target', shape: StopPoint | undefined) {
-    if (!shape) return;
+  for (const [kind, shape] of [['guess', guess], ['target', target]] as const) {
+    if (!shape) continue;
     dots.get(shape.code)?.setAttribute(`data-${kind}`, 'true');
-    const marker = makeMarker(kind, kind === 'guess' && !personal && !groupFor(shape.code));
-    showHighlight(marker, shape);
-    return marker;
+    showHighlight(makeMarker(kind, !personal && !groupFor(shape.code)), shape);
   }
-  const wrongMarker = resultMarker('guess', guess);
-  const targetMarker = resultMarker('target', target);
-  const spotlight = options.reveal && targetMarker ? answerSpotlight(options.reveal, targetMarker, wrongMarker) : undefined;
-  if (spotlight) {
-    element.classList.add('county-map--answer');
-    world.insertBefore(spotlight.aperture, highlightLayer);
-  }
+  const shade = options.graded && target ? svgElement('path', {
+    class: 'county-map__answer-shade', 'fill-rule': 'evenodd', 'aria-hidden': 'true',
+  }) : undefined;
   frame.append(world);
   svg.append(defs, frame);
-  if (spotlight) svg.append(spotlight.annotation);
+  if (shade) svg.append(shade);
   element.append(svg);
 
   let view = wholeMap;
@@ -373,8 +370,25 @@ export function createMap(options: MapOptions) {
     world.setAttribute('transform', `translate(${center.x} ${center.y}) scale(${view.scale}) translate(${-view.x} ${-view.y})`);
     sizeMarkers();
     frameLabels();
-    spotlight?.layout(surfaceWidth, surfaceHeight, basePixels, center);
+    layoutShade();
     updateControls();
+  }
+
+  function layoutShade() {
+    if (!shade || !target || !basePixels) return;
+    const bounds = groupFor(target.code)?.bounds;
+    const x = bounds ? (bounds.left + bounds.right) / 2 : target.x;
+    const y = bounds ? (bounds.top + bounds.bottom) / 2 : target.y;
+    const cx = center.x + (x - view.x) * view.scale, cy = center.y + (y - view.y) * view.scale;
+    // Keep the opening at 50 CSS px through zoom. Only a group whose full
+    // contour won't fit needs a larger circle (including stroke and breathing room).
+    const groupRadius = bounds ? Math.hypot(bounds.right - bounds.left, bounds.bottom - bounds.top) * view.scale / 2 : 0;
+    const r = Math.max(50 / basePixels, groupRadius + 6 / basePixels);
+    const halfW = surfaceWidth / (2 * basePixels), halfH = surfaceHeight / (2 * basePixels);
+    const left = center.x - halfW, right = center.x + halfW;
+    const top = center.y - halfH, bottom = center.y + halfH;
+    shade.setAttribute('d', `M ${left} ${top} H ${right} V ${bottom} H ${left} Z ` +
+      `M ${cx - r} ${cy} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z`);
   }
 
   function frameLabels() {
@@ -402,19 +416,23 @@ export function createMap(options: MapOptions) {
 
   // Preserve the player's camera when the cues fit. Otherwise reframe both
   // answers, or separate close neighbours enough to read their distinct marks.
+  const pointBounds = (point: StopPoint) => groupFor(point.code)?.bounds ??
+    { left: point.x, right: point.x, top: point.y, bottom: point.y };
+  const fixedFrame = () => Boolean(frameClip && (!personal || view.scale === 1));
+  function fitsBounds({ left, right, top, bottom }: ReturnType<typeof pointBounds>, edge: number) {
+    const pixels = basePixels * view.scale;
+    const w = (fixedFrame() ? width : viewportWidth) * basePixels;
+    const h = (fixedFrame() ? height : viewportHeight) * basePixels;
+    return Math.max(view.x - left, right - view.x) * pixels <= w / 2 - edge &&
+      Math.max(view.y - top, bottom - view.y) * pixels <= h / 2 - edge;
+  }
   function fitGroups(first: StopPoint, second = first, minPixels = 0, edge = 6, reframe = false) {
     if (!basePixels) return;
-    const bounds = (point: StopPoint) => groupFor(point.code)?.bounds ??
-      { left: point.x, right: point.x, top: point.y, bottom: point.y };
-    const a = bounds(first), b = bounds(second);
+    const a = pointBounds(first), b = pointBounds(second);
     const left = Math.min(a.left, b.left), right = Math.max(a.right, b.right);
     const top = Math.min(a.top, b.top), bottom = Math.max(a.bottom, b.bottom);
     const legibleAt = minPixels / basePixels;
-    const pixels = basePixels * view.scale;
-    const w = (view.scale === 1 ? width : viewportWidth) * basePixels;
-    const h = (view.scale === 1 ? height : viewportHeight) * basePixels;
-    if (!reframe && view.scale >= legibleAt && Math.max(view.x - left, right - view.x) * pixels <= w / 2 - edge &&
-      Math.max(view.y - top, bottom - view.y) * pixels <= h / 2 - edge) return;
+    if (!reframe && view.scale >= legibleAt && fitsBounds({ left, right, top, bottom }, edge)) return;
     const fitAt = Math.min((viewportWidth - 2 * edge / basePixels) / Math.max(right - left, 1),
       (viewportHeight - 2 * edge / basePixels) / Math.max(bottom - top, 1));
     const scale = clamp(Math.min(Math.max(view.scale, legibleAt, 1.15), fitAt), 1, zoomLimit());
@@ -429,11 +447,6 @@ export function createMap(options: MapOptions) {
       return fitGroups(target, guess, Math.max(personal ? 1.2 : .8, 15 / clearance), 15, reframe);
     }
     const edge = 15;
-    const fitted = personal && view.scale === 1;
-    const pixelWidth = (fitted ? width : viewportWidth) * basePixels;
-    const pixelHeight = (fitted ? height : viewportHeight) * basePixels;
-    const visible = (point: Point) => Math.abs(point.x - view.x) * view.scale * basePixels <= pixelWidth / 2 - edge &&
-      Math.abs(point.y - view.y) * view.scale * basePixels <= pixelHeight / 2 - edge;
     const other = guess ?? target;
     const spanX = Math.abs(target.x - other.x), spanY = Math.abs(target.y - other.y);
     // Document marks don't grow like the schematic's dots. Keep a six-point
@@ -442,22 +455,25 @@ export function createMap(options: MapOptions) {
       : (3.02 + emphasisClearance) / (basePixels * targetClearance);
     // A zoomed personal map can use the gutters, but a local schematic
     // keeps its frame clip even when zoomed.
-    const useSurface = spotlight && (!frameClip || personal);
-    const fitAt = Math.min(((useSurface ? surfaceWidth : pixelWidth) - 4 * edge) / Math.max(spanX, 1),
-      ((useSurface ? surfaceHeight : pixelHeight) - 4 * edge) / Math.max(spanY, 1)) / basePixels;
+    const fittedRecall = personal && !shade && view.scale === 1;
+    const fitWidth = (fittedRecall ? width : viewportWidth) * basePixels;
+    const fitHeight = (fittedRecall ? height : viewportHeight) * basePixels;
+    const fitAt = Math.min((fitWidth - 4 * edge) / Math.max(spanX, 1), (fitHeight - 4 * edge) / Math.max(spanY, 1)) / basePixels;
     const separateAt = guess ? Math.max(30 / (basePixels * Math.max(Math.hypot(spanX, spanY), 1)),
-      spotlight && personal ? Math.min(fitAt, targetAt) : 0) : targetAt;
-    if (!reframe && view.scale >= separateAt && visible(target) && visible(other)) return;
+      shade && personal ? Math.min(fitAt, targetAt) : 0) : targetAt;
+    if (!reframe && view.scale >= separateAt && fitsBounds(pointBounds(target), edge) && fitsBounds(pointBounds(other), edge)) return;
     const scale = clamp(Math.min(Math.max(view.scale, separateAt, 1.15), fitAt), 1, zoomLimit());
     setView(scale === 1 ? wholeMap : { ...midpoint(target, other), scale });
   }
+  const feedbackInFrame = () => Boolean(shade && target && fitsBounds(pointBounds(target), 12) &&
+    (!guess || fitsBounds(pointBounds(guess), 12)));
   let mounted = false;
   const observer = new ResizeObserver(([entry]) => {
     if (!svg.isConnected) {
       if (mounted) observer.disconnect();
       return;
     }
-    const wasFramed = checkFeedback || spotlight?.framed;
+    const wasFramed = feedbackInFrame();
     mounted = true;
     ({ width: surfaceWidth, height: surfaceHeight } = entry.contentRect);
     basePixels = Math.min(surfaceWidth / width, surfaceHeight / height);
@@ -467,9 +483,9 @@ export function createMap(options: MapOptions) {
       viewportHeight = entry.contentRect.height / basePixels;
     }
     if (view.scale > zoomLimit()) transformView(zoomLimit());
-    else { sizeMarkers(); frameLabels(); spotlight?.layout(surfaceWidth, surfaceHeight, basePixels, center); updateControls(); }
-    // On resize, retain a previously visible reveal; never fight a user's pan.
-    fitFeedback(Boolean(wasFramed && spotlight && !spotlight.framed));
+    else { sizeMarkers(); frameLabels(); layoutShade(); updateControls(); }
+    // On resize, retain previously visible feedback; never fight a user's pan.
+    fitFeedback(wasFramed && !feedbackInFrame());
   });
   observer.observe(svg);
 
