@@ -1,6 +1,6 @@
 import { exactCountyMatches, scopedCounties, searchCounties } from './counties.ts';
 import type { County } from './counties.ts';
-import { addFive, getDue, learningOrder, loadMode, loadProgress, nextDue, prepareProgressSave, projectLesson, recordAttempt, recoverProgress, saveMode } from './engine.ts';
+import { addFive, getDue, learningOrder, loadMode, loadProgress, nextDue, prepareProgressSave, projectLesson, recordAttempt, recoverProgress, saveMode, stopNewRound } from './engine.ts';
 import type { Mode, Progress } from './engine.ts';
 import { createMap } from './map.ts';
 import type { MapView } from './map.ts';
@@ -20,7 +20,7 @@ const catalogue = () => new Map(scopedCounties(countyCodes).map(county => [count
 let byCode = catalogue();
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-type Question = { county: County; cardCode: string; stage: string; lessonProgress?: Progress };
+type Question = { county: County; cardCode: string; stage: string; lesson?: { progress: Progress; slots: readonly string[] } };
 type Outcome = 'correct' | 'incorrect' | 'skipped';
 type Recall = { kind: 'recall'; question: Question; view?: MapView };
 type Feedback = { kind: 'feedback'; question: Question; outcome: Outcome; guess: County | undefined; view: MapView };
@@ -118,9 +118,14 @@ function retainView() {
   if (screen?.kind === 'recall' && recallMap) screen.view = recallMap.getView();
 }
 
-function renderStage(stage: string) {
+function renderStage(question: Question) {
   const row = element('div', '', 'stage-row');
-  row.append(element('p', stage, 'stage'));
+  const stage = element('div', '', 'stage-meta');
+  stage.append(element('p', question.stage, 'stage'));
+  if (question.lesson) {
+    stage.append(button('Give up for now', () => giveUp(question), 'secondary stop-new'));
+  }
+  row.append(stage);
   const recentAnswers = current().recent;
   if (!recentAnswers.length) return row;
 
@@ -202,6 +207,17 @@ function persist(previous: Progress, updated: Progress, complete: (session: Sess
   retry();
 }
 
+function giveUp(question: Question) {
+  const { progress, saving, screen } = current();
+  const { lesson } = question;
+  if (!progress || saving || linePicker.dialog.open || (screen?.kind !== 'recall' && screen?.kind !== 'feedback') ||
+      screen.question !== question || !lesson) return;
+  // Feedback and projected lessons can hold an older snapshot; only edit saved progress.
+  const stopped = stopNewRound(progress, lesson.slots);
+  if (stopped === progress) return showNext();
+  persist(progress, stopped, owner => { delete owner.screen; });
+}
+
 function showIdle(progress: Progress, focus: boolean, now: Date) {
   const allowed = studyCodes(countyCodes, progress.cards);
   const unseen = [...byCode.keys()].filter(code => allowed.has(code) && !Object.hasOwn(progress.cards, code));
@@ -241,7 +257,7 @@ function showFeedback({ question, outcome, guess, view }: Feedback, focus: boole
   const next = button('Next', () => showNext(), 'answer-action');
   const tray = mapTray({ target: question.county.code, ...(guess ? { guess: guess.code } : {}), view });
   const panel = element('div', '', 'answer-panel');
-  const heading = mount('feedback', '', renderStage(question.stage), tray, panel);
+  const heading = mount('feedback', '', renderStage(question), tray, panel);
   heading.classList.add('result');
   heading.dataset.outcome = outcome;
   heading.append(element('span', `${label}:`, 'outcome'), ` ${practiceName(question.county)}`);
@@ -258,7 +274,7 @@ function record(question: Question, answer: string | null, view: MapView) {
   const correct = samePracticeAnswer(question.county.code, answer);
   const outcome = correct ? 'correct' : answer ? 'incorrect' : 'skipped';
   const guess = mode === 'find' && outcome === 'incorrect' && answer ? byCode.get(answer) : undefined;
-  persist(progress, recordAttempt(question.lessonProgress ?? progress, question.cardCode, correct), owner => {
+  persist(progress, recordAttempt(question.lesson?.progress ?? progress, question.cardCode, correct), owner => {
     owner.recent.push(outcome);
     if (owner.recent.length > 5) owner.recent.shift();
     owner.screen = { kind: 'feedback', question, outcome, guess, view };
@@ -310,7 +326,7 @@ function showFind(question: Question, focus: boolean, view?: MapView) {
   });
   const cancel = button('Cancel', cancelSelection, 'secondary');
   const actions = controls(skip);
-  const heading = mount('recall', `Find ${practiceName(question.county)}`, renderStage(question.stage), wrapMap(map.element), panel);
+  const heading = mount('recall', `Find ${practiceName(question.county)}`, renderStage(question), wrapMap(map.element), panel);
   heading.classList.add('find-prompt');
   panel.append(actions, announcement);
   // Runs after the map’s own key handler, which consumes Enter on an arrow preview.
@@ -489,7 +505,7 @@ function showName(question: Question, focus: boolean, view?: MapView) {
     message.textContent = input.value.trim() ? 'Enter a full station name or choose a suggestion.' : 'Enter a station or choose Don’t know.';
   }
 
-  mount('recall', 'Which station is highlighted?', renderStage(question.stage), wrapMap(map.element), form).classList.add('sr-only');
+  mount('recall', 'Which station is highlighted?', renderStage(question), wrapMap(map.element), form).classList.add('sr-only');
   recallMap = map;
   if (focus) input.focus();
 }
@@ -516,7 +532,7 @@ function showNext(focus = true) {
     return showIdle(progress, focus, now);
   }
   const stage = reviews.length ? `Review · ${reviews.length} due` : `New · ${due.length} remaining`;
-  owner.screen = { kind: 'recall', question: { county, cardCode, stage, lessonProgress: lesson?.progress } };
+  owner.screen = { kind: 'recall', question: { county, cardCode, stage, lesson: lesson && { progress: lesson.progress, slots: due } } };
   showRecall(owner.screen, focus);
 }
 

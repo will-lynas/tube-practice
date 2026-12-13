@@ -69,6 +69,7 @@ h2 {
   min-block-size: 1.25rem;
   margin-block: .25rem .375rem;
 }
+.stage-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .375rem; }
 .stage {
   color: var(--muted);
   font-size: .875rem;
@@ -110,6 +111,7 @@ button {
 button:hover { background: var(--accent-hover); }
 button.secondary { border-color: transparent; background: transparent; color: var(--accent); }
 button.secondary:hover { background: var(--tray); }
+button.stop-new { min-block-size: 1.75rem; padding: .125rem .375rem; font-size: .8125rem; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #screen-title:focus { outline: none; }

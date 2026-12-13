@@ -365,6 +365,19 @@ export function addFive(state: Progress, orderedCodes: Iterable<string>, now = n
   return cards.size === startingSize ? state : { ...state, cards: Object.fromEntries(cards) };
 }
 
+// Release only unanswered slots in the active course; never reschedule an attempt.
+export function stopNewRound(state: Progress, slots: readonly string[]): Progress {
+  const attempted = new Set(Object.values(state.reviewCountries ?? {}));
+  const unused = slots.filter(code => {
+    const card = state.cards[code];
+    return card?.state === State.New && card.reps === 0 && !card.last_review && !attempted.has(code);
+  });
+  if (!unused.length) return state;
+  const cards = { ...state.cards };
+  for (const code of unused) delete cards[code];
+  return { ...state, cards };
+}
+
 export function recordAttempt(state: Progress, code: string, correct: boolean, now = new Date()): Progress {
   if (!Object.hasOwn(state.cards, code)) return state;
   const current = state.cards[code];
