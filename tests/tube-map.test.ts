@@ -460,7 +460,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.evaluate(({ target }) => window.tubeTest.mount({ target, graded: true, outcome: 'correct' }), pair);
     const correct = await paint('target');
     assert.notEqual(correct.stroke, target.stroke, 'A correct answer should look graded');
-    assert.ok(await marker(page, 'target').locator('[data-glyph="check"]').isVisible());
+    assert.equal(await marker(page, 'target').locator('.county-map__icon').count(), 0, 'Keep the station symbol clear');
 
     await page.evaluate(pair => window.tubeTest.mount({ ...pair, graded: true, outcome: 'incorrect' }), pair);
     await page.waitForFunction(({ target, guess }) => {

@@ -197,13 +197,9 @@ function makeMarker(kind: MarkerKind, showIcons = true) {
     svgElement('path', { class: 'county-map__keyline' }),
     svgElement('path', { class: 'county-map__outline' }),
   );
-  if (showIcons && (kind === 'target' || kind === 'guess')) {
+  if (showIcons && kind === 'guess') {
     const icon = svgElement('g', { class: 'county-map__icon' });
-    icon.append(
-      svgElement('path', kind === 'target'
-        ? { d: 'M -3 0.1 L -1 2.2 L 3.2 -2.2', 'data-glyph': 'check' }
-        : { d: 'M -2.5 -2.5 L 2.5 2.5 M 2.5 -2.5 L -2.5 2.5', 'data-glyph': 'cross' }),
-    );
+    icon.append(svgElement('path', { d: 'M -2.5 -2.5 L 2.5 2.5 M 2.5 -2.5 L -2.5 2.5', 'data-glyph': 'cross' }));
     mark.append(icon);
   }
   marker.append(mark);

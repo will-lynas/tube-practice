@@ -194,11 +194,11 @@
 .county-map [data-marker='guess'] { --mark-ink: var(--tube-guess); }
 .county-map [data-marker='selection'] { --mark-ink: var(--tube-selection); }
 .county-map [data-marker='preview'] { --mark-ink: var(--tube-selection); }
-.county-map [data-marker='target'] .county-map__icon { display: none; }
+
 
 /* The existing result heading supplies the outcome without changing createMap's API. */
 #trainer:has(.result[data-outcome='correct']) .county-map [data-marker='target'] { --mark-ink: var(--tube-correct); }
-#trainer:has(.result[data-outcome='correct']) .county-map [data-marker='target'] .county-map__icon { display: inline; }
+
 
 .county-map__answer-shade {
   fill: #000;
