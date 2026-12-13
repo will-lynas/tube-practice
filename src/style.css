@@ -352,7 +352,7 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .line-picker__network { border-block-end: 1px solid var(--rule); border-radius: 0; font-weight: 650; }
 .line-picker input { flex: none; inline-size: 1rem; block-size: 1rem; margin: 0; accent-color: var(--accent); }
-.line-picker__swatch {
+.line-picker__swatch, .stats-lines__swatch {
   flex: none;
   inline-size: .8rem;
   block-size: .25rem;

@@ -554,7 +554,7 @@ function renderView(focus = true) {
   try { owner.progress ??= loadProgress(ownerMode); }
   catch { return storageError('Couldn’t load progress', renderView); }
   if (stats) {
-    const { content, renderCalendar } = renderStats(owner.progress, countyCodes);
+    const { content, renderCalendar } = renderStats(owner.progress, selectedLines);
     const heading = mount('stats', 'Stats', content);
     renderCalendar();
     if (focus) heading.focus();

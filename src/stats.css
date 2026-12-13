@@ -26,29 +26,16 @@
   --progress-learning: light-dark(#6488a6, #799fc1);
   --progress-learnt: light-dark(#36745a, #a0cbae);
   display: grid;
-  gap: .7rem;
+  gap: 1rem;
   min-inline-size: 0;
-  padding-block-end: .9rem;
-  border-block-end: 1px solid var(--rule);
 }
 .stats-progress h3 { margin: 0; font-size: 1rem; font-weight: 700; }
-.stats-progress h4 { margin: 0; font-size: .875rem; font-weight: 650; }
-.stats-progress > .stats-progress__scope h4 { font-size: 1rem; }
-.stats-progress__scope { display: grid; gap: .25rem; }
+.stats-progress__scope { display: grid; gap: .45rem; }
 .stats-progress__bar { display: flex; block-size: .5rem; overflow: hidden; border-radius: 999px; }
-.stats-progress > .stats-progress__scope .stats-progress__bar { block-size: .75rem; }
+.stats-progress__scope > .stats-progress__bar { block-size: .75rem; }
 .stats-progress__segment { background: var(--progress-idle); }
 .stats-progress__segment[data-status='Learning'] { background: var(--progress-learning); }
 .stats-progress__segment[data-status='Learnt'] { background: var(--progress-learnt); }
-.stats-progress__counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .15rem .65rem;
-  font-size: .75rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.stats-progress__counts strong { color: inherit; font-weight: 700; }
 
 .stats-summary {
   display: flex;
@@ -102,7 +89,8 @@
 }
 
 @media (max-width: 400px) {
-  .stats-summary { gap: .45rem .55rem; }
+  .stats-summary { gap: .45rem; }
+  .stats-summary dt { font-size: .75rem; }
   .stats-table { font-size: .8125rem; }
   .stats-table :is(th, td) { padding-inline: .22rem; }
   .stats-table--counties th:first-child { inline-size: 33%; }
@@ -112,6 +100,38 @@
   .stats-table--counties :is(th, td):nth-child(2) { padding-inline: .125rem; }
   .stats-table--counties tbody th { font-size: .875rem; }
   .stats-table--counties :is(.stats-status, time) { font-size: .75rem; }
+}
+
+.stats-lines :is(th, td) { padding-block: .35rem; line-height: 1.25; }
+.stats-lines :is(th, td):not(:first-child) { text-align: end; }
+.stats-lines thead th:not(:first-child) { inline-size: 5.25rem; }
+.stats-lines thead th:last-child { inline-size: 6rem; }
+.stats-lines td:nth-child(2) { white-space: nowrap; font-weight: 650; }
+.stats-lines__route {
+  display: grid;
+  grid-template-columns: minmax(0, 12.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .1875rem .5rem;
+  margin-inline-end: .625rem;
+}
+.stats-lines__label { display: flex; align-items: baseline; gap: .375rem; }
+.stats-lines__stage-swatch {
+  display: inline-block;
+  inline-size: .375rem;
+  block-size: .375rem;
+  margin-inline-end: .25rem;
+  border-radius: 50%;
+  vertical-align: .0625rem;
+}
+@media (max-width: 37rem) {
+  .stats-lines :is(th, td):not(:first-child) { padding-inline: 0; }
+  .stats-lines :is(th, td):is(:nth-child(2), :nth-child(3)) { padding-inline-end: .125rem; }
+  .stats-lines thead th { font-size: .6875rem; }
+  .stats-lines thead th:nth-child(2) { inline-size: 3rem; }
+  .stats-lines thead th:nth-child(3) { inline-size: 3.625rem; }
+  .stats-lines thead th:last-child { inline-size: 4.625rem; }
+  .stats-lines__route { grid-template-columns: minmax(0, 1fr); margin-inline-end: .25rem; }
+  .stats-lines__stage-swatch { display: block; margin-inline: auto 0; margin-block-end: .1875rem; }
 }
 
 .stats-credits { color: var(--muted); font-size: .75rem; }

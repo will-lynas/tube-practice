@@ -2,6 +2,7 @@ import { scopedCounties } from './counties.ts';
 import type { County } from './counties.ts';
 import { getRecallNow } from './engine.ts';
 import type { ProgressData } from './engine.ts';
+import { lines } from './network.ts';
 import { paddingtonCodes, studyCodes, visibleStudyCode } from './study-scope.ts';
 
 export const statuses = Object.freeze(['Not started', 'Learning', 'Learnt'] as const);
@@ -43,4 +44,12 @@ export function getStats(state: Pick<ProgressData, 'cards'>, now = new Date(), a
     if (row.due && row.due <= now) dueNow++;
   }
   return { rows, counts, total: rows.length, dueNow };
+}
+
+export function getLineStats(state: Pick<ProgressData, 'cards'>, selectedLines: ReadonlySet<string>, now = new Date()) {
+  return lines.filter(({ id }) => selectedLines.has(id)).map(line => {
+    // Each line is a separate scope, including the usual Paddington projection.
+    const { counts, total } = getStats(state, now, new Set(line.codes));
+    return { line, counts, total };
+  });
 }

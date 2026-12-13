@@ -8,6 +8,7 @@ npm test
 npm run build
 npm run test:browser
 node --test tests/first-recall.browser.ts tests/tube-study-scope.browser.ts
+node --test tests/tube-line-stats.browser.ts
 node --test tests/study-order.browser.ts
 node --test tests/document-load.browser.ts
 node --test tests/atlas-lines.browser.ts tests/lines-tour.browser.ts

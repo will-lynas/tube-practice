@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEmptyCard, fsrs, Rating } from 'ts-fsrs';
 import { counties } from '../src/counties.ts';
-import { getStats } from '../src/stats-data.ts';
+import { getLineStats, getStats } from '../src/stats-data.ts';
+import { codesFor, lines } from '../src/network.ts';
 
 const now = new Date('2026-05-03T12:00:00Z');
 
@@ -35,4 +36,51 @@ test('London statuses and due-now count use only the supplied mode snapshot and 
   assert.equal(rows.get('940GZZLUBNK')?.recall, null);
   assert.equal(getStats({ cards: {} }, now).dueNow, 0);
   assert.equal(JSON.stringify(state), before);
+});
+
+const reviewed = fsrs().next(createEmptyCard(now), now, Rating.Good).card;
+const pac = '940GZZLUPAC';
+const pah = '940GZZLUPAH';
+
+test('selected lines count a shared interchange individually but the overall scope counts it once', () => {
+  const selected = new Set(['waterloo-city', 'bakerloo', 'northern']);
+  const state = { cards: {
+    '940GZZLUWLO': { ...reviewed, scheduled_days: 14 },
+    '940GZZLUBNK': { ...reviewed, scheduled_days: 13 },
+    '940GZZLUEMB': { ...createEmptyCard(now), scheduled_days: 14 },
+    '940GZZLUPIC': { ...reviewed, scheduled_days: 60 },
+  } };
+  const before = JSON.stringify(state);
+  const results = getLineStats(state, selected, now);
+  assert.deepEqual(results.map(({ line, total, counts }) => [line.id, total, counts.Learnt, counts.Learning, counts['Not started']]), [
+    ['bakerloo', 25, 1, 0, 24], ['northern', 52, 1, 1, 50], ['waterloo-city', 2, 1, 1, 0],
+  ]);
+  assert.deepEqual(getStats(state, now, codesFor(selected)).counts, { 'Not started': 71, Learning: 1, Learnt: 1 });
+  assert.equal(JSON.stringify(state), before);
+});
+
+test('line stats use the same projected and independent Paddington schedules as the station table', () => {
+  const selected = new Set(['bakerloo', 'circle', 'hammersmith-city']);
+  const projected = { cards: { [pah]: { ...reviewed, scheduled_days: 14 } } };
+  const legacy = { cards: { ...projected.cards, [pac]: { ...reviewed, scheduled_days: 13 } } };
+  const collect = (state: typeof projected) => getLineStats(state, selected, now)
+    .map(({ line, total, counts }) => [line.id, total, counts.Learnt, counts.Learning, counts['Not started']]);
+  assert.deepEqual(collect(projected), [
+    ['bakerloo', 25, 1, 0, 24], ['circle', 35, 1, 0, 34], ['hammersmith-city', 29, 1, 0, 28],
+  ]);
+  assert.deepEqual(collect(legacy), [
+    ['bakerloo', 25, 0, 1, 24], ['circle', 36, 1, 1, 34], ['hammersmith-city', 29, 1, 0, 28],
+  ]);
+});
+
+test('all 26 selected services retain their own fresh progress totals', () => {
+  const selected = new Set(lines.map(({ id }) => id));
+  const results = getLineStats({ cards: {} }, selected, now);
+  assert.deepEqual(results.map(({ line }) => line.id), [...selected]);
+  assert.equal(results.length, 26);
+  assert.deepEqual(results.map(({ total }) => total), [
+    25, 49, 35, 60, 29, 27, 35, 52, 53, 16, 2, 3, 19, 28, 13, 25, 29, 41, 45, 65, 39, 2, 19, 2, 24, 2,
+  ]);
+  for (const { counts, total } of results) assert.deepEqual(counts, { 'Not started': total, Learning: 0, Learnt: 0 });
+  assert.deepEqual(getLineStats({ cards: {} }, new Set(), now), []);
 });

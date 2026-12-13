@@ -3,11 +3,10 @@ import type { Progress } from './engine.ts';
 import { renderHeatmap } from './heatmap.ts';
 import type { ActivateCalendar, ClearCalendar } from './heatmap.ts';
 import { completedCalendar, dueCalendar } from './review-calendar-data.ts';
-import { getStats, statuses } from './stats-data.ts';
+import { getLineStats, getStats, statuses } from './stats-data.ts';
 import { counties } from './counties.ts';
+import { codesFor } from './network.ts';
 import { studyCodes } from './study-scope.ts';
-
-const tubeCodes = new Set(counties.map(({ code }) => code));
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string | number | null, className?: string) {
   const node = document.createElement(tag);
@@ -87,41 +86,67 @@ function countyTable(rows: ReturnType<typeof getStats>['rows']) {
   return table;
 }
 
-function progressBreakdown({ counts, total }: ReturnType<typeof getStats>, tubeOnly: boolean) {
-  const section = element('section', null, 'stats-progress');
-  const heading = element('h3', 'Progress breakdown');
-  heading.id = 'stats-progress-title';
-  section.setAttribute('aria-labelledby', heading.id);
-  const row = element('section', null, 'stats-progress__scope');
-  const label = element('h4', tubeOnly ? 'All stations' : 'Selected locations');
-  label.id = 'stats-progress-london';
-  row.setAttribute('aria-labelledby', label.id);
+function progressBar({ counts, total }: Pick<ReturnType<typeof getStats>, 'counts' | 'total'>) {
   const bar = element('div', null, 'stats-progress__bar');
   bar.setAttribute('aria-hidden', 'true');
-  const values = element('p', null, 'stats-progress__counts');
   for (const status of progressStages) {
     const count = counts[status];
-    if (count > 0) {
-      const segment = element('span', null, 'stats-progress__segment');
-      segment.dataset.status = status;
-      segment.style.inlineSize = `${100 * count / total}%`;
-      bar.append(segment);
-    }
-    const value = element('span');
-    value.append(element('strong', count), ` ${status}`);
-    values.append(value);
+    if (!count) continue;
+    const segment = element('span', null, 'stats-progress__segment');
+    segment.dataset.status = status;
+    segment.style.inlineSize = `${100 * count / total}%`;
+    bar.append(segment);
   }
-  row.append(label, bar, values);
-  section.append(heading, row);
-  return section;
+  return bar;
 }
 
-export function renderStats(state: Progress, selection?: ReadonlySet<string>) {
-  const now = new Date();
-  const scoped = getStats(state, now, selection);
-  const { rows, counts, total, dueNow } = scoped;
+function lineTable(stationsByLine: ReturnType<typeof getLineStats>) {
+  const table = element('table', null, 'stats-table stats-lines');
+  table.createCaption().textContent = 'By line';
+  const headings = table.createTHead().insertRow();
+  for (const label of ['Line', ...progressStages]) {
+    const header = element('th');
+    header.scope = 'col';
+    if (label !== 'Line') {
+      const swatch = element('span', null, 'stats-progress__segment stats-lines__stage-swatch');
+      swatch.dataset.status = label;
+      swatch.setAttribute('aria-hidden', 'true');
+      header.append(swatch);
+    }
+    header.append(label);
+    headings.append(header);
+  }
+  const body = table.createTBody();
+  for (const stats of stationsByLine) {
+    const { line, total, counts } = stats;
+    const row = body.insertRow();
+    const heading = element('th');
+    heading.scope = 'row';
+    const route = element('div', null, 'stats-lines__route');
+    const label = element('span', null, 'stats-lines__label');
+    const swatch = element('span', null, 'stats-lines__swatch');
+    swatch.style.setProperty('--route-color', line.color);
+    swatch.setAttribute('aria-hidden', 'true');
+    label.append(swatch, element('span', line.label, 'stats-lines__name'));
+    route.append(label, progressBar(stats));
+    heading.append(route);
+    row.append(heading);
+    row.insertCell().textContent = `${counts.Learnt}/${total}`;
+    row.insertCell().textContent = String(counts.Learning);
+    row.insertCell().textContent = String(counts['Not started']);
+  }
+  return table;
+}
+
+function progressBreakdown(scoped: ReturnType<typeof getStats>, tubeOnly: boolean, stationsByLine: ReturnType<typeof getLineStats>) {
+  const { counts, total, dueNow } = scoped;
+  const section = element('section', null, 'stats-progress');
+  const overall = element('div', null, 'stats-progress__scope');
+  const heading = element('h3', tubeOnly ? 'All stations' : 'Selected locations');
+  heading.id = 'stats-progress-title';
+  section.setAttribute('aria-labelledby', heading.id);
   const summary = element('dl', null, 'stats-summary');
-  const metrics = [['Total', total], ...statuses.map(status => [status, counts[status]] as const), ['Due now', dueNow]] as const;
+  const metrics = [['Total', total], ...progressStages.map(status => [status, counts[status]] as const), ['Due now', dueNow]] as const;
   for (const [label, value] of metrics) {
     const metric = element('div');
     const name = element('dt', label);
@@ -129,21 +154,29 @@ export function renderStats(state: Progress, selection?: ReadonlySet<string>) {
     metric.append(name, element('dd', value));
     summary.append(metric);
   }
+  overall.append(heading, progressBar(scoped), summary);
+  section.append(overall, lineTable(stationsByLine));
+  return section;
+}
 
+export function renderStats(state: Progress, selectedLines: ReadonlySet<string>) {
+  const now = new Date();
+  const scope = codesFor(selectedLines);
+  const scoped = getStats(state, now, scope);
   const content = element('div', null, 'stats-content');
   const credits = element('footer', null, 'stats-credits');
   const link = element('a', 'Map credits');
   link.href = '/MAP.md';
   credits.append(element('span', 'Powered by TfL Open Data'), ' · ', link);
   const calendars = element('div', null, 'stats-calendars');
-  const scope = selection ?? tubeCodes;
   // Raw codes retain both halves' history even when there is only one Stats row;
   // include an out-of-scope sibling only when its saved schedule is projected.
   const allowed = new Set([...scope, ...studyCodes(scope, state.cards)]);
   // Keep old, unattributed Tube history in the full Tube scope only.
   const fullTube = counties.every(({ code }) => scope.has(code));
   const { reviews, due } = getHeatmapData(state, allowed, { includeUnassigned: fullTube });
-  content.append(progressBreakdown(scoped, fullTube && scope.size === tubeCodes.size), summary, calendars, credits, countyTable(rows));
+  const byLine = getLineStats(state, selectedLines, now);
+  content.append(progressBreakdown(scoped, fullTube && scope.size === counties.length, byLine), calendars, credits, countyTable(scoped.rows));
   return { content, renderCalendar: () => {
     if (calendars.childElementCount) return;
     let clearActive: ClearCalendar | undefined;
