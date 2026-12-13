@@ -4,6 +4,6 @@ Practise naming and finding London stations, tram stops and river piers with spa
 
 [Practise](https://tube.lynas.dev/)
 
-![Find Bank on the built-in London Underground schematic](docs/screenshot.png)
+![Bank station spotlighted after a correct answer on the built-in Underground schematic](docs/screenshot.png)
 
 Powered by TfL Open Data · [Map credits](MAP.md) · [Code credits](ATTRIBUTIONS.md) · [Development](DEVELOPMENT.md)
