@@ -375,10 +375,20 @@ test('Find it keyboard previews before selecting, confirms on fresh Enter, and c
     assert.equal(await stored(page, 'find'), before, 'Held selection Enter must not grade');
     assert.equal(await next(page).count(), 0);
   } finally { await page.keyboard.up('Enter'); }
+  await page.keyboard.down('Enter');
+  try {
+    await visible(next(page), 'Fresh Enter must confirm explicitly');
+    await focused(next(page));
+    await highlight(page, 'target', first[0][0]);
+    const graded = await stored(page, 'find');
+    await page.keyboard.down('Enter');
+    assert.ok(await next(page).isVisible(), 'Holding Enter must leave feedback visible');
+    assert.equal(await stored(page, 'find'), graded, 'Held confirmation Enter must not advance or grade again');
+    assert.deepEqual((await saved(page, 'find')).reviewLog, [today.instant]);
+  } finally { await page.keyboard.up('Enter'); }
   await advance(page);
-  await visible(next(page), 'Fresh Enter must confirm explicitly');
-  await highlight(page, 'target', first[0][0]);
-  assert.deepEqual((await saved(page, 'find')).reviewLog, [today.instant]);
+  await findPrompt(page, first[1][1]);
+  await noSelection(page);
 });
 
 test('wheel and Ctrl-wheel while pressing a station do not select on release', async t => {
@@ -439,28 +449,118 @@ test('a native double-click on Cancel cannot skip the question', async t => {
   assert.equal((await saved(page, 'find')).reviewLog.length, 1);
 });
 
-test('a native double-click on Confirm cannot also advance', async t => {
+for (const input of ['mouse', 'touch'] as const) {
+  test(`Find it: rapid same-position ${input} activation advances from Confirm to Next`, async t => {
+    const touch = input === 'touch';
+    const action = touch ? 'tap' : 'click';
+    const page = await open(t, { context: touch ? phone : undefined });
+    await setMode(page, 'find', action);
+    await start(page, action);
+    const [code, name] = first[0];
+    await findPrompt(page, name);
+    await pick(page, code, action);
+    const control = await tentative(page, code);
+    const point = await control.evaluate(el => {
+      const { x, y, height } = el.getBoundingClientRect();
+      const point = { x: Math.ceil(x) + 16, y: Math.round(y + height / 2) };
+      if (document.elementFromPoint(point.x, point.y) !== el) throw new Error('Expected to hit Confirm');
+      return point;
+    });
+    const key = progressKey('find');
+    await page.evaluate(key => {
+      const data = document.documentElement.dataset;
+      data.actionClicks = '';
+      data.findIntents = '0';
+      data.findWrites = '0';
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name.startsWith('tube-trainer:pending:')) data.findIntents = String(Number(data.findIntents) + 1);
+        if (name === key) data.findWrites = String(Number(data.findWrites) + 1);
+        setItem.call(this, name, value);
+      };
+      document.addEventListener('click', event => {
+        if (event.isTrusted && event.target instanceof HTMLButtonElement) {
+          data.actionClicks += `${event.target.textContent}:${event.detail};`;
+        }
+      }, true);
+    }, key);
+    const activate = async (clickCount: number) => {
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else {
+        if (clickCount === 1) await page.mouse.move(point.x, point.y);
+        await page.mouse.down({ clickCount });
+        await page.mouse.up({ clickCount });
+      }
+    };
+    const hitLabel = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent, point);
+    const html = page.locator('html');
+
+    await activate(1);
+    await page.waitForFunction(() => document.querySelector('#trainer')?.getAttribute('data-screen') === 'feedback');
+    assert.equal(await hitLabel(), 'Next', 'Next must replace Confirm under the same point');
+    await activate(2);
+    const clicks = await html.getAttribute('data-action-clicks');
+    t.diagnostic(`Trusted click sequence: ${clicks}`);
+    assert.equal(clicks, 'Confirm:1;Next:2;');
+    assert.equal(await hitLabel(), 'Don’t know', 'The second activation must advance; the same point now hits the skip button');
+    await activate(3);
+    const trailing = await html.getAttribute('data-action-clicks');
+    t.diagnostic(`Trusted click sequence after trailing activation: ${trailing}`);
+    assert.equal(trailing, 'Confirm:1;Next:2;Don’t know:3;');
+    await page.evaluate(key => navigator.locks.request(key, () => undefined), key);
+    await findPrompt(page, first[1][1]);
+    await noSelection(page);
+    assert.equal(await html.getAttribute('data-find-intents'), '1');
+    assert.equal(await html.getAttribute('data-find-writes'), '1');
+    const graded = await stored(page, 'find');
+    const progress = await saved(page, 'find');
+    assert.equal(progress.reviewLog.length, 1);
+    assert.deepEqual(Object.values(progress.reviewCountries), [code]);
+    await reload(page);
+    await findPrompt(page, first[1][1]);
+    await noSelection(page);
+    assert.equal(await stored(page, 'find'), graded);
+  });
+}
+
+test('a pending Find save ignores duplicate Confirm clicks without swallowing a fresh Next', async t => {
   const page = await open(t);
   await setMode(page, 'find');
   await start(page);
   await findPrompt(page, first[0][1]);
+  const before = await stored(page, 'find');
   await pick(page, first[0][0]);
   const bounds = await (await tentative(page, first[0][0])).boundingBox();
   assert.ok(bounds);
-  const pt = { x: Math.ceil(bounds.x) + Math.floor(bounds.width / 3), y: Math.round(bounds.y + bounds.height / 2) };
-  await page.mouse.click(pt.x, pt.y);
+  const point = { x: Math.ceil(bounds.x) + 16, y: Math.round(bounds.y + bounds.height / 2) };
+  await page.evaluate(key => new Promise<void>(acquired => {
+    void navigator.locks.request(key, () => new Promise<void>(release => {
+      document.addEventListener('release-test-save-lock', () => release(), { once: true });
+      acquired();
+    }));
+  }), progressKey('find'));
+  try {
+    await page.mouse.click(point.x, point.y);
+    await page.mouse.click(point.x, point.y);
+    assert.equal(await stored(page, 'find'), before, 'The held save cannot have reached durable progress');
+    assert.equal(await next(page).count(), 0, 'Next must not exist before the save succeeds');
+    assert.equal(await page.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith('tube-trainer:pending:')).length), 1, 'Only one save was started');
+    await page.mouse.down();
+  } finally {
+    await page.evaluate(() => document.dispatchEvent(new Event('release-test-save-lock')));
+  }
   await feedback(page, 'Correct', first[0][1]);
-  assert.ok(await next(page).evaluate((el, pt) => document.elementFromPoint(pt.x, pt.y) === el, pt), 'Second click must really land on Next');
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
-  await feedback(page, 'Correct', first[0][1]);
-  assert.equal((await saved(page, 'find')).reviewLog.length, 1);
-  await advance(page);
+  assert.ok(await next(page).evaluate((el, { x, y }) => document.elementFromPoint(x, y) === el, point));
+  await page.mouse.up();
+  assert.equal(await next(page).isVisible(), true, 'A press begun on Confirm cannot activate Next on release');
+  const graded = await stored(page, 'find');
+  const progress = await saved(page, 'find');
+  assert.equal(progress.reviewLog.length, 1);
+  assert.deepEqual(Object.values(progress.reviewCountries), [first[0][0]]);
+  await page.mouse.click(point.x, point.y);
   await findPrompt(page, first[1][1]);
-  await noSelection(page);
-  await reload(page);
-  await findPrompt(page, first[1][1]);
-  assert.equal((await saved(page, 'find')).reviewLog.length, 1);
+  assert.equal(await stored(page, 'find'), graded);
 });
 
 test('phone: real pinch and pan never pick; tap then Confirm grades exactly once', async t => {
@@ -501,19 +601,12 @@ test('phone: real pinch and pan never pick; tap then Confirm grades exactly once
   await findPrompt(page, name);
   assert.equal(await stored(page, 'find'), before, 'A native tap alone must not grade');
   const action = await tentative(page, code);
-  const confirmBounds = await action.boundingBox();
-  assert.ok(confirmBounds);
   await action.tap();
   await feedback(page, 'Correct', name);
   const progress = await saved(page, 'find');
   assert.deepEqual(progress.reviewLog, [today.instant]);
   assert.equal(progress.cards[code].reps, 1);
-  // Next can overlap Confirm; tap away from the previous tap to use a new gesture.
-  const b = await next(page).boundingBox();
-  assert.ok(b);
-  const previousX = confirmBounds.x + confirmBounds.width / 2;
-  const x = [b.x + b.width / 6, b.x + b.width * 5 / 6].sort((a, b) => Math.abs(b - previousX) - Math.abs(a - previousX))[0];
-  await page.touchscreen.tap(x, b.y + b.height / 2);
+  await next(page).tap();
   await findPrompt(page, second[1][1]);
   await noSelection(page);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), phone.viewport.width);
