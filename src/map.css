@@ -1,0 +1,270 @@
+.county-map {
+  --tube-canvas: #f7f7f4;
+  --tube-outline: #12171d;
+  --tube-paper: #fff;
+  --tube-channel: #fcfcfd;
+  --tube-context: #9da8b2;
+  --tube-walk: #3c4651;
+  --tube-controls: #244a3c;
+  --tube-border: #b7c2b9;
+  --tube-hover: #e3e9e1;
+  --tube-target: #276784;
+  --tube-selection: var(--tube-target);
+  --tube-guess: #992c3c;
+  --tube-correct: #22633b;
+  --tube-glyph: #fff;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  background: var(--tube-canvas);
+}
+
+.county-map > svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  outline: none; /* Restore the ring below for keyboard focus only. */
+  background: var(--tube-canvas);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.county-map__world { pointer-events: none; }
+.county-map--interactive .county-map__station { cursor: pointer; pointer-events: visiblePainted; }
+.county-map--gesturing > svg, .county-map--gesturing .county-map__station { cursor: grabbing; }
+.county-map--over-anchor:not(.county-map--gesturing) > svg { cursor: pointer; }
+
+.county-map--personal {
+  box-sizing: border-box;
+  padding: 4px;
+  row-gap: 4px;
+}
+/* Fixed cue inks for white paper, without changing the controls' palette. */
+.county-map--personal .county-map__highlights {
+  --tube-canvas: #fff;
+  --tube-target: #276784;
+  --tube-selection: var(--tube-target);
+  --tube-guess: #992c3c;
+  --tube-correct: #22633b;
+}
+
+.county-map__water [data-personal-water] {
+  stroke-width: 1.8px;
+  stroke-dasharray: .2px 4px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.county-map__water [data-personal-pier] {
+  transform: scale(var(--tube-glyph-scale, 1));
+  fill: #fff;
+  stroke: #153c58;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.county-map__tracks, .county-map__connections {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.county-map__tracks [data-track-style], .county-map__stop {
+  --tube-ink: var(--tube-line);
+}
+.county-map__tracks [data-track-style] {
+  stroke: var(--tube-ink);
+  stroke-width: var(--tube-rail-width, 5.2px);
+}
+.county-map__context { opacity: .46; }
+.county-map__tracks [data-context] {
+  stroke: var(--tube-context);
+  stroke-width: calc(var(--tube-rail-width, 5.2px) * .75);
+}
+.county-map__tracks [data-track-inset] {
+  stroke: var(--tube-channel);
+  stroke-width: calc(var(--tube-rail-width, 5.2px) * .44);
+}
+@media (min-width: 760px) {
+  .county-map__tracks [data-track-style='hollow'] { stroke-width: calc(var(--tube-rail-width, 5.2px) * 1.15); }
+  .county-map__tracks [data-track-inset] { stroke-width: calc(var(--tube-rail-width, 5.2px) * .46); }
+}
+@media (prefers-color-scheme: light) {
+  @supports (color: oklch(from red min(l, .60) c h)) {
+    /* Fine double strokes need stronger inks; keep the solid Tube palette intact. */
+    .county-map__tracks [data-track-style]:not([data-track-style='solid']), .county-map__stop[data-surface] {
+      --tube-ink: oklch(from var(--tube-line) min(l, .60) c h);
+    }
+  }
+}
+.county-map__tracks [data-track-style='dashed'] {
+  stroke-width: calc(var(--tube-rail-width, 5.2px) * .83);
+  stroke-dasharray: 11 7;
+  stroke-linecap: butt;
+}
+.county-map__tracks [data-track-style='water'] {
+  stroke-width: calc(var(--tube-rail-width, 5.2px) * .72);
+  stroke-dasharray: 2 8;
+}
+.county-map__tracks [data-track-style='cable'] {
+  stroke-width: calc(var(--tube-rail-width, 5.2px) * .85);
+  stroke-dasharray: 5 5;
+  stroke-linecap: butt;
+}
+
+.county-map__connections path, .county-map__station-glyph :is(path, line) { vector-effect: non-scaling-stroke; }
+.county-map__connections [data-connection='walk'] {
+  stroke: var(--tube-walk);
+  stroke-width: 1.15;
+  stroke-dasharray: .1px var(--tube-walk-step, 3.2px);
+}
+.county-map__connections [data-connection='linked'] > path { stroke: var(--tube-outline); stroke-width: 3.4; }
+.county-map__connections [data-connection='linked'] > [data-link-inset] { stroke: var(--tube-paper); stroke-width: 1.35; }
+
+.county-map__station-glyph :is([data-station-mark='tick'], [data-station-mark='end']) {
+  stroke: var(--tube-ink);
+  stroke-width: var(--tube-tick-stroke, 2px);
+  stroke-linecap: butt;
+}
+.county-map__station-glyph :is([data-station-mark='capsule'], [data-capsule-inset]) { stroke-linecap: round; }
+.county-map__station-glyph [data-station-mark='capsule'] { stroke: var(--tube-outline); stroke-width: var(--tube-capsule-outer, 7px); }
+.county-map__station-glyph [data-capsule-inset] { stroke: var(--tube-paper); stroke-width: var(--tube-capsule-inner, 4px); }
+.county-map__station-glyph [data-station-mark='pier'] {
+  fill: var(--tube-paper);
+  stroke: var(--tube-ink);
+  stroke-width: var(--tube-pier-stroke, 1.25px);
+  stroke-linejoin: round;
+}
+
+.county-map__station {
+  r: var(--tube-radius, 1.4px);
+  fill: var(--tube-ink);
+  stroke: none;
+  stroke-width: 0;
+  vector-effect: non-scaling-stroke;
+}
+
+.county-map__station[data-interchange] {
+  r: var(--tube-radius, 5px);
+  fill: var(--tube-paper);
+  stroke: var(--tube-outline);
+  stroke-width: var(--tube-ring-stroke, 1.65);
+}
+.county-map__station[data-capsule-centre] { r: var(--tube-core-radius, 4px); stroke-opacity: 0; }
+
+.county-map__station:not([data-group-anchor]):is([data-target], [data-selected], [data-guess]) {
+  r: max(var(--tube-radius, 1.4px), var(--tube-emphasis-radius, 3.25px));
+  stroke: var(--tube-paper);
+  stroke-width: 1.15;
+  stroke-opacity: 1;
+}
+.county-map__station[data-target]:not([data-group-anchor]) { fill: var(--tube-target); }
+.county-map__station[data-selected]:not([data-group-anchor]) { fill: var(--tube-selection); }
+.county-map__station[data-guess]:not([data-group-anchor]) { fill: var(--tube-guess); r: var(--tube-result-radius, 5.6px); }
+#trainer:has(.result[data-outcome='correct']) .county-map__station[data-target]:not([data-group-anchor]) {
+  fill: var(--tube-correct);
+  r: var(--tube-result-radius, 5.6px);
+}
+
+@media (hover: hover) {
+  .county-map--interactive:not(.county-map--gesturing) .county-map__station:hover:not([data-selected]) { stroke: var(--tube-selection); stroke-opacity: 1; stroke-width: 1.15; }
+}
+
+.county-map__highlights {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.county-map__mark { transform: scale(var(--tube-glyph-scale, 1)); }
+.county-map__keyline { stroke: var(--tube-canvas); stroke-width: 5.2; }
+.county-map__outline { stroke: var(--mark-ink); stroke-width: 2.5; }
+.county-map__highlights [data-contour] .county-map__mark { transform: none; }
+.county-map__highlights [data-contour] :is(.county-map__keyline, .county-map__outline) { vector-effect: non-scaling-stroke; }
+.county-map__highlights [data-contour] .county-map__keyline { stroke-width: var(--tube-group-keyline, 4.5px); }
+.county-map__highlights [data-contour] .county-map__outline { stroke-width: var(--tube-group-outline, 2.5px); }
+.county-map__icon > path { stroke: var(--tube-glyph); stroke-width: 1.8; }
+
+.county-map [data-marker='target'] { --mark-ink: var(--tube-target); }
+.county-map [data-marker='guess'] { --mark-ink: var(--tube-guess); }
+.county-map [data-marker='selection'] { --mark-ink: var(--tube-selection); }
+.county-map [data-marker='preview'] { --mark-ink: var(--tube-selection); }
+.county-map [data-marker='target'] .county-map__icon { display: none; }
+
+/* The existing result heading supplies the outcome without changing createMap's API. */
+#trainer:has(.result[data-outcome='correct']) .county-map [data-marker='target'] { --mark-ink: var(--tube-correct); }
+#trainer:has(.result[data-outcome='correct']) .county-map [data-marker='target'] .county-map__icon { display: inline; }
+
+.county-map__controls {
+  justify-self: end;
+  display: flex;
+  border: 1px solid var(--tube-border);
+  border-radius: .55rem;
+  background: var(--tube-canvas);
+}
+
+.county-map__controls > button {
+  display: grid;
+  place-items: center;
+  inline-size: 2.375rem;
+  block-size: 2.375rem;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tube-controls);
+  font: 500 1.25rem/1 system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.county-map__controls > button + button { border-inline-start: 1px solid var(--tube-border); }
+.county-map__controls > button:first-child { border-start-start-radius: .5rem; border-end-start-radius: .5rem; }
+.county-map__controls > button:last-child { border-start-end-radius: .5rem; border-end-end-radius: .5rem; }
+.county-map__controls > button:hover:not([aria-disabled='true']) { background: var(--tube-hover); }
+.county-map__controls > button[aria-disabled='true'] { opacity: .48; cursor: default; }
+.county-map__controls > .county-map__reset[aria-disabled='false'] { color: var(--tube-target); }
+
+.county-map > svg:focus-visible,
+.county-map__controls > button:focus-visible {
+  outline: 2px solid var(--tube-target);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .county-map__controls > button { inline-size: 2.75rem; block-size: 2.75rem; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .county-map {
+    --tube-canvas: #19221e;
+    --tube-outline: #090e13;
+    --tube-channel: #252e37;
+    --tube-context: #718392;
+    --tube-walk: #c5d0da;
+    --tube-controls: #d3ebe0;
+    --tube-border: #53645a;
+    --tube-hover: #304337;
+    --tube-target: #8fd7fc;
+    --tube-selection: var(--tube-target);
+    --tube-guess: #ff9da5;
+    --tube-correct: #a4e5ac;
+    --tube-glyph: #15241d;
+  }
+  /* Lift dark inks without washing out already bright lines. */
+  .county-map__tracks [data-track-style], .county-map__stop {
+    --tube-ink: color-mix(in srgb, var(--tube-line), #eff6fc 49%);
+  }
+  @supports (color: oklch(from red max(l, .71) calc(c * .86) h)) {
+    .county-map__tracks [data-track-style], .county-map__stop {
+      --tube-ink: oklch(from var(--tube-line) max(l, .71) calc(c * .86) h);
+    }
+  }
+}
