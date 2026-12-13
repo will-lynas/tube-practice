@@ -47,9 +47,9 @@ test('a station keeps its outline through preview, selection, recall and both re
   const selected = await read('selection');
   await page.evaluate(target => window.tubeTest.mount({ target }), central);
   const prompt = await read('target');
-  await page.evaluate(target => window.tubeTest.mount({ target, outcome: 'correct' }), central);
+  await page.evaluate(target => window.tubeTest.mount({ target, reveal: 'Correct station' }), central);
   const correct = await read('target');
-  await page.evaluate(([target, guess]) => window.tubeTest.mount({ target, guess, outcome: 'incorrect' }), [linked, central]);
+  await page.evaluate(([target, guess]) => window.tubeTest.mount({ target, guess, reveal: 'Correct station' }), [linked, central]);
   const wrong = await read('guess');
   assert.deepEqual(preview, prompt);
   assert.deepEqual(selected, prompt);
@@ -205,7 +205,7 @@ test('clips path paint to the paper and keeps feedback legible without repaintin
   assert.deepEqual(await pixels([[45, 130], [55, 130], [110, 150], [147, 155], [480, 300]]), [
     [25, 34, 30, 255], [168, 31, 104, 255], [24, 36, 111, 255], [168, 31, 104, 255], [255, 255, 255, 255],
   ]);
-  await page.evaluate(() => window.tubeTest.mount({ target: '940GZZLUNHG', guess: '940GZZLUOXC', outcome: 'correct' }));
+  await page.evaluate(() => window.tubeTest.mount({ target: '940GZZLUOXC', guess: '940GZZLUNHG', reveal: 'Oxford Circus' }));
   await page.evaluate(() => window.tubeTest.readView());
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -218,7 +218,9 @@ test('clips path paint to the paper and keeps feedback legible without repaintin
     }));
     assert.equal(marks.length, 2);
     assert.ok(marks.every(mark => mark.contrast >= 4.5 && !mark.hasIcon), `White-paper contrast and clear centres in ${scheme}: ${JSON.stringify(marks)}`);
-    assert.deepEqual(await pixels([[110, 150]]), [[24, 36, 111, 255]], 'Feedback keeps the artwork at the selected centre visible');
+    const [opening, mapContext] = await pixels([[110, 150], [260, 185]]);
+    assert.deepEqual(opening, [24, 36, 111, 255], 'Feedback leaves the correct station artwork at its original brightness');
+    assert.ok(mapContext.slice(0, 3).every(value => value > 100 && value < 170), 'Feedback dims, but does not hide, the surrounding paper');
   }
 });
 
@@ -241,7 +243,7 @@ test('phone feedback fits both complete groups rather than only their primary ma
   const page = await groups.open(t, { hasTouch: true, isMobile: true, viewport: { width: 320, height: 680 } });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 680 });
-    await page.evaluate(({ target, guess }) => window.tubeTest.mount({ target, guess, outcome: 'incorrect',
+    await page.evaluate(({ target, guess }) => window.tubeTest.mount({ target, guess, reveal: 'Correct station',
       view: { scale: 8, x: 335, y: 300 } }), { target, guess });
     await page.waitForFunction(() => {
       const { scale } = window.tubeTest.readView();

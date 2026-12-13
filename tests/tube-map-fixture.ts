@@ -13,7 +13,7 @@ import type { PersonalMap } from '../src/personal-map.ts';
 
 export interface Station { code: string; x: number; y: number; interchange: boolean }
 export interface Track { line: string; color: string; d: string }
-interface Scenario { target?: string; guess?: string; view?: MapView; pick?: boolean; outcome?: 'correct' | 'incorrect'; lines?: readonly string[] }
+interface Scenario { target?: string; guess?: string; view?: MapView; pick?: boolean; reveal?: string; lines?: readonly string[] }
 
 declare global {
   interface Window {
@@ -40,7 +40,7 @@ function injectFixture(
   let map: ReturnType<typeof createMap>;
   window.tubeTest = { shapes, tracks, atlasTracks, trackWidth, viewBox, pickLog: [],
     readView() { return map.getView(); }, select(code) { map.setSelection(code); }, mount };
-  function mount({ pick, outcome, lines, ...options }: Scenario = {}) {
+  function mount({ pick, lines, ...options }: Scenario = {}) {
     window.tubeTest.pickLog.length = 0;
     const selection = lines ? { lines: new Set(lines) } : {};
     map = createMap({ ...options, ...selection, ...(pick ? {
@@ -52,13 +52,6 @@ function injectFixture(
       onPreview() { map.setSelection(); },
     } : {}) });
     trainer.replaceChildren(map.element);
-    if (outcome) {
-      const result = document.createElement('span');
-      result.hidden = true;
-      result.className = 'result';
-      result.dataset.outcome = outcome;
-      trainer.append(result);
-    }
   }
   mount();
 }
